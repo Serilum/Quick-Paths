@@ -1,8 +1,8 @@
 package com.serilum.quickpaths;
 
-import com.natamus.collective.check.RegisterMod;
-import com.natamus.collective.check.ShouldLoadCheck;
-import com.natamus.collective.fabric.callbacks.CollectiveBlockEvents;
+import com.serilum.collective.check.RegisterMod;
+import com.serilum.collective.check.ShouldLoadCheck;
+import com.serilum.collective.fabric.callbacks.CollectiveBlockEvents;
 import com.serilum.quickpaths.events.PathEvent;
 import com.serilum.quickpaths.util.Reference;
 import net.fabricmc.api.ModInitializer;

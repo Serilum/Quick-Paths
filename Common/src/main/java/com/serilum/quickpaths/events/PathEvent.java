@@ -2,10 +2,10 @@ package com.serilum.quickpaths.events;
 import com.serilum.quickpaths.util.Reference;
 
 import com.mojang.datafixers.util.Pair;
-import com.natamus.collective.functions.BlockFunctions;
-import com.natamus.collective.functions.MessageFunctions;
-import com.natamus.collective.functions.NumberFunctions;
-import com.natamus.collective.services.Services;
+import com.serilum.collective.functions.BlockFunctions;
+import com.serilum.collective.functions.MessageFunctions;
+import com.serilum.collective.functions.NumberFunctions;
+import com.serilum.collective.services.Services;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
