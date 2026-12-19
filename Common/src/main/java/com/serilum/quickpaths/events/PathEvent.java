@@ -6,6 +6,7 @@ import com.natamus.collective.functions.BlockFunctions;
 import com.natamus.collective.functions.MessageFunctions;
 import com.natamus.collective.functions.NumberFunctions;
 import com.natamus.collective.services.Services;
+import com.serilum.quickpaths.util.Util;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
@@ -14,173 +15,188 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.BushBlock;
-import net.minecraft.world.level.block.CropBlock;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 
 import java.util.*;
 
 public class PathEvent {
-	private static final HashMap<String, BlockPos> playernamelastpos = new HashMap<String, BlockPos>();
-	private static final HashMap<BlockPos, Pair<Date, List<BlockPos>>> lastpath = new HashMap<BlockPos, Pair<Date, List<BlockPos>>>();
-	
-	private static int currenttick = 6000;
+	private static final HashMap<String, BlockPos> playerNameStartPos = new HashMap<>();
+	private static final HashMap<String, BlockState> playerNameStartState = new HashMap<>();
+	private static final HashMap<BlockPos, Pair<Date, HashMap<BlockPos, BlockState>>> lastPaths = new HashMap<>();
+
+	private static int currentTick = 6000;
 	
 	public static void onServerTick(MinecraftServer minecraftServer) {
-		if (currenttick != 0) {
-			currenttick -= 1;
+		if (currentTick != 0) {
+			currentTick -= 1;
 			return;
 		}
-		currenttick = 6000;
+		currentTick = 6000;
 		
 		Date now = new Date();
-		
-		List<BlockPos> toremove = new ArrayList<BlockPos>();
-		HashMap<BlockPos, Pair<Date, List<BlockPos>>> loop = new HashMap<BlockPos, Pair<Date, List<BlockPos>>>(lastpath);
+
+		List<BlockPos> toRemove = new ArrayList<>();
+		HashMap<BlockPos, Pair<Date, HashMap<BlockPos, BlockState>>> loop = new HashMap<>(lastPaths);
 		for (BlockPos key : loop.keySet()) {
-			
-			Date pathdate = loop.get(key).getFirst();
-			long ms = (now.getTime()-pathdate.getTime());
+
+			Date pathDate = loop.get(key).getFirst();
+			long ms = (now.getTime()-pathDate.getTime());
 			if (ms > 300000) {
-				toremove.add(key);
+				toRemove.add(key);
 			}
 		}
-		
-		for (BlockPos tr : toremove) {
-			lastpath.remove(tr);
+
+		for (BlockPos tr : toRemove) {
+			lastPaths.remove(tr);
 		}
 	}
-	
-	public static boolean onRightClickGrass(Level level, Player player, InteractionHand hand, BlockPos targetpos, BlockHitResult hitVec) {
+
+	public static boolean onRightClickGrass(Level level, Player player, InteractionHand hand, BlockPos targetPos, BlockHitResult hitVec) {
 		if (level.isClientSide()) {
 			return true;
 		}
-		
-		ItemStack handstack = player.getItemInHand(hand);
-		if (!Services.TOOLFUNCTIONS.isShovel(handstack)) {
+
+		ItemStack handStack = player.getItemInHand(hand);
+		if (!Services.TOOLFUNCTIONS.isShovel(handStack)) {
 			return true;
 		}
-		
+
 		Date now = new Date();
-		Block block = level.getBlockState(targetpos).getBlock();
-		if (block.equals(Blocks.AIR)) {
-			targetpos = targetpos.below().immutable();
-			block = level.getBlockState(targetpos).getBlock();
+		BlockState targetState = level.getBlockState(targetPos);
+		if (targetState.isAir() || Util.isPathPlant(targetState)) {
+			targetPos = targetPos.below().immutable();
+			targetState = level.getBlockState(targetPos);
 		}
-		
-		if (block.equals(Blocks.DIRT_PATH)) {
-			if (lastpath.containsKey(targetpos)) {
+
+		if (targetState.is(Blocks.DIRT_PATH)) {
+			if (lastPaths.containsKey(targetPos)) {
 				int count = 0;
-				Pair<Date, List<BlockPos>> pair = lastpath.get(targetpos);
-				
+				Pair<Date, HashMap<BlockPos, BlockState>> pair = lastPaths.get(targetPos);
+
 				long ms = (now.getTime()-pair.getFirst().getTime());
 				if (ms < 300000) {
-					for (BlockPos pathpos : pair.getSecond()) {
-						if (level.getBlockState(pathpos).getBlock().equals(Blocks.DIRT_PATH) && level.getBlockState(pathpos.immutable().above()).getBlock().equals(Blocks.AIR)) {
-							level.setBlockAndUpdate(pathpos, Blocks.GRASS_BLOCK.defaultBlockState());
+					for (Map.Entry<BlockPos, BlockState> pathEntry : pair.getSecond().entrySet()) {
+						BlockPos pathPos = pathEntry.getKey();
+						if (level.getBlockState(pathPos).is(Blocks.DIRT_PATH) && level.getBlockState(pathPos.above()).isAir()) {
+							level.setBlockAndUpdate(pathPos, pathEntry.getValue());
 							count+=1;
 						}
 					}
 				}
-				
-				lastpath.remove(targetpos);
-				MessageFunctions.sendTranslatableMessage(player, "[" + Reference.NAME + "] ", "collective.quickpaths.message.grassblocksrestored", ChatFormatting.DARK_GREEN, count);
+
+				lastPaths.remove(targetPos);
+				MessageFunctions.sendTranslatableMessage(player, "[" + Reference.NAME + "] ", "collective.quickpaths.message.blocksrestored", ChatFormatting.DARK_GREEN, count);
 				return false;
 			}
 		}
-		else if (!block.equals(Blocks.GRASS_BLOCK)) {
+		else if (!Util.turnsIntoPath(targetState)) {
 			return true;
 		}
-		
-		if (handstack.getDamageValue() >= handstack.getMaxDamage()-1 && player.isCrouching()) {
+
+		if (handStack.getDamageValue() >= handStack.getMaxDamage()-1 && player.isCrouching()) {
 			MessageFunctions.sendTranslatableMessage(player, "[" + Reference.NAME + "] ", "collective.quickpaths.message.shoveltoodamaged", ChatFormatting.RED);
 			return false;
 		}
-		
-		String playername = player.getName().getString();
-		if (playernamelastpos.containsKey(playername) && !player.isCrouching()) {
-			BlockPos lastpos = playernamelastpos.get(playername);
-			
-			boolean movex = true;
-			int difx = lastpos.getX()-targetpos.getX();
-			int difz = lastpos.getZ()-targetpos.getZ();
-			int begindifx = difx;
-			int begindifz = difz;
-			
-			List<Pair<Integer, Integer>> xzset = new ArrayList<Pair<Integer, Integer>>();
-			List<BlockPos> pathpositions = new ArrayList<BlockPos>(Arrays.asList(lastpos));
-			for (int lyd = lastpos.getY()-10; lyd < lastpos.getY()+10; lyd += 1) {
-				difx = begindifx;
-				difz = begindifz;
-				
-				while (difx != 0 || difz != 0) {
-					if (movex) {
-						difx += NumberFunctions.moveToZero(difx);
-						movex = difz == 0;
+
+		String playerName = player.getName().getString();
+		if (playerNameStartPos.containsKey(playerName) && !player.isCrouching()) {
+			BlockPos startPos = playerNameStartPos.get(playerName);
+
+			boolean moveX = true;
+			int difX = startPos.getX()-targetPos.getX();
+			int difZ = startPos.getZ()-targetPos.getZ();
+			int beginDifX = difX;
+			int beginDifZ = difZ;
+
+			List<Pair<Integer, Integer>> xzSet = new ArrayList<>();
+			HashMap<BlockPos, BlockState> pathStates = new HashMap<>();
+			pathStates.put(startPos, playerNameStartState.get(playerName));
+
+			for (int lyd = startPos.getY()+9; lyd >= startPos.getY()-10; lyd -= 1) {
+				difX = beginDifX;
+				difZ = beginDifZ;
+				moveX = true;
+
+				while (difX != 0 || difZ != 0) {
+					if (moveX) {
+						difX += NumberFunctions.moveToZero(difX);
+						moveX = difZ == 0;
 					}
 					else {
-						difz += NumberFunctions.moveToZero(difz);
-						movex = difx != 0;
+						difZ += NumberFunctions.moveToZero(difZ);
+						moveX = difX != 0;
 					}
-					Pair<Integer, Integer> xz = new Pair<>(targetpos.getX()+difx, targetpos.getZ()+difz);
-					if (!xzset.contains(xz)) {
-						BlockPos betweenpos = new BlockPos(targetpos.getX() + difx, lyd, targetpos.getZ() + difz);
-						if (level.getBlockState(betweenpos).getBlock().equals(Blocks.GRASS_BLOCK)) {
-							BlockPos abovepos = betweenpos.immutable().above();
-							Block aboveblock = level.getBlockState(abovepos).getBlock();
-							if (!aboveblock.equals(Blocks.AIR)) {
-								if (aboveblock instanceof BushBlock || aboveblock instanceof CropBlock) {
-									BlockFunctions.dropBlock(level, abovepos);
-								}
-								else {
-									return true;
-								}
-							}
-							
-							level.setBlockAndUpdate(betweenpos, Blocks.DIRT_PATH.defaultBlockState());
-							
-							pathpositions.add(betweenpos.immutable());
-							xzset.add(xz);
-							
-							if (!player.isCreative()) {
-								handstack.hurtAndBreak(1, (ServerLevel)level, null, (item) -> {});
-							}
+
+					Pair<Integer, Integer> xz = new Pair<>(targetPos.getX()+difX, targetPos.getZ()+difZ);
+					if (xzSet.contains(xz)) {
+						continue;
+					}
+
+					BlockPos betweenPos = new BlockPos(targetPos.getX() + difX, lyd, targetPos.getZ() + difZ);
+					BlockState betweenState = level.getBlockState(betweenPos);
+					if (!Util.turnsIntoPath(betweenState)) {
+						continue;
+					}
+
+					BlockPos abovePos = betweenPos.above();
+					BlockState aboveState = level.getBlockState(abovePos);
+					if (!aboveState.isAir()) {
+						if (!Util.isPathPlant(aboveState)) {
+							xzSet.add(xz);
+							continue;
 						}
+
+						BlockFunctions.dropBlock(level, abovePos);
+					}
+
+					level.setBlockAndUpdate(betweenPos, Blocks.DIRT_PATH.defaultBlockState());
+
+					pathStates.put(betweenPos, betweenState);
+					xzSet.add(xz);
+
+					if (!player.isCreative()) {
+						handStack.hurtAndBreak(1, (ServerLevel)level, null, (item) -> {});
 					}
 				}
 			}
-			
-			if (handstack.getDamageValue() > handstack.getMaxDamage()) {
-				handstack.setDamageValue(handstack.getMaxDamage()-1);
+
+			if (handStack.getDamageValue() > handStack.getMaxDamage()) {
+				handStack.setDamageValue(handStack.getMaxDamage()-1);
 			}
-			
-			lastpath.put(targetpos, new Pair<>(now, pathpositions));
-			playernamelastpos.remove(playername);
-			MessageFunctions.sendTranslatableMessage(player, "[" + Reference.NAME + "] ", "collective.quickpaths.message.pathblockscreated", ChatFormatting.DARK_GREEN, pathpositions.size());
+
+			lastPaths.put(targetPos, new Pair<>(now, pathStates));
+			playerNameStartPos.remove(playerName);
+			playerNameStartState.remove(playerName);
+			MessageFunctions.sendTranslatableMessage(player, "[" + Reference.NAME + "] ", "collective.quickpaths.message.pathblockscreated", ChatFormatting.DARK_GREEN, pathStates.size());
 		}
 		else {
 			if (!player.isCrouching()) {
 				return true;
 			}
-			
-			level.setBlockAndUpdate(targetpos, Blocks.DIRT_PATH.defaultBlockState());
-			
-			if (playernamelastpos.containsKey(playername)) {
-				BlockPos lastpos = playernamelastpos.get(playername);
-				
-				if (lastpos != targetpos) {
-					if (level.getBlockState(lastpos).getBlock().equals(Blocks.DIRT_PATH)) {
-						level.setBlockAndUpdate(lastpos, Blocks.GRASS_BLOCK.defaultBlockState());
-					}
+
+			BlockState startState = targetState;
+			if (playerNameStartPos.containsKey(playerName)) {
+				BlockPos lastStartPos = playerNameStartPos.get(playerName);
+				BlockState lastStartState = playerNameStartState.get(playerName);
+
+				if (lastStartPos.equals(targetPos)) {
+					startState = lastStartState;
+				}
+				else if (level.getBlockState(lastStartPos).is(Blocks.DIRT_PATH)) {
+					level.setBlockAndUpdate(lastStartPos, lastStartState);
 				}
 			}
-			playernamelastpos.put(playername, targetpos);
-			MessageFunctions.sendTranslatableMessage(player, "[" + Reference.NAME + "] ", "collective.quickpaths.message.startingpointset", ChatFormatting.DARK_GREEN, targetpos.getX(), targetpos.getY(), targetpos.getZ());
+
+			level.setBlockAndUpdate(targetPos, Blocks.DIRT_PATH.defaultBlockState());
+
+			playerNameStartPos.put(playerName, targetPos);
+			playerNameStartState.put(playerName, startState);
+			MessageFunctions.sendTranslatableMessage(player, "[" + Reference.NAME + "] ", "collective.quickpaths.message.startingpointset", ChatFormatting.DARK_GREEN, targetPos.getX(), targetPos.getY(), targetPos.getZ());
 			return false;
 		}
-		
+
 		return true;
 	}
 }
